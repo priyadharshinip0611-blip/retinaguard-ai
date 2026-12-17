@@ -27,6 +27,7 @@ def metrics(probs, y, sets, tri, score, quality):
          "referable_sens": float((ref_p & ref_t).sum() / max(1, ref_t.sum())), "referable_spec": float((~ref_p & ~ref_t).sum() / max(1, (~ref_t).sum())),
          "ece": U.ece(probs, y),
          "conformal_coverage": float(((sets[:, 0] <= y) & (y <= sets[:, 1])).mean()), "conformal_mean_width": float((sets[:, 1] - sets[:, 0] + 1).mean()),
+         "conformal_coverage_by_grade": {str(k): float(((sets[y == k, 0] <= k) & (k <= sets[y == k, 1])).mean()) for k in range(5) if (y == k).any()},
          "pct_accept": float(acc_m.mean()), "pct_refer": float((tri == "REFER").mean()), "pct_retake": float((tri == "RETAKE").mean()),
          "accuracy_on_accepted": float((pred[acc_m] == y[acc_m]).mean()) if acc_m.any() else None,
          "within1_on_accepted": float((abs(pred[acc_m] - y[acc_m]) <= 1).mean()) if acc_m.any() else None,
@@ -77,7 +78,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--artifacts", default="artifacts"); ap.add_argument("--ext", nargs=3, action="append", metavar=("NAME", "CSV", "DIR"), default=[])
     ap.add_argument("--alpha", type=float, default=0.1); ap.add_argument("--target-acc", type=float, default=0.90)
-    ap.add_argument("--q-thr", type=float, default=0.5); a = ap.parse_args()
+    ap.add_argument("--q-thr", type=float, default=0.5); ap.add_argument("--global-conformal", action="store_true"); a = ap.parse_args()
     art = Path(a.artifacts); df = pd.read_csv(art / "split.csv"); dev = models.device()
     ckpts = sorted(art.glob("*.pt"))
     loaded = [models.load(p, dev) for p in ckpts]
@@ -93,7 +94,7 @@ def main():
     for s in S.values():
         s["member"] = np.stack([U.softmax(s["logits"][i], T[i]) for i in range(len(mods))])
         s["p"], s["H"], s["MI"] = U.ensemble_stats(s["member"])
-    cf = U.OrdinalConformal(a.alpha).fit(S["cal"]["p"], S["cal"]["y"])
+    cf = U.OrdinalConformal(a.alpha, mondrian=not a.global_conformal).fit(S["cal"]["p"], S["cal"]["y"])
     for s in S.values():
         s["sets"] = cf.sets(s["p"]); s["X"] = R.feature_matrix(s["quality"], s["H"], s["MI"], s["sets"], s["cam"][:, 0], s["cam"][:, 1])
     c = S["cal"]; ok = c["p"].argmax(1) == c["y"]
@@ -108,7 +109,7 @@ def main():
         res[k]["ci95"] = bootstrap(S[k]); 
     res["ablation"] = ablation(S, rel, a)
     json.dump(res, open(art / "results.json", "w"), indent=2)
-    json.dump({"R": rel.to_json(), "T": T, "qhat": cf.qhat, "alpha": a.alpha, "backbones": names, "size": size}, open(art / "calibration.json", "w"), indent=2)
+    json.dump({"R": rel.to_json(), "T": T, "qhat": cf.qhat, "q_by": cf.q_by, "alpha": a.alpha, "backbones": names, "size": size}, open(art / "calibration.json", "w"), indent=2)
     plots(S, art, loaded[0])
     print(json.dumps({k: v for k, v in res.items() if k.startswith(("test", "ext_", "ablation"))}, indent=1))
 

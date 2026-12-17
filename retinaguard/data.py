@@ -59,6 +59,19 @@ def to_tensor(rgb_enh):
     return torch.from_numpy(x.transpose(2, 0, 1).copy())
 
 
+def domain_augment(rgb, rng):
+    """Camera/colour-style randomisation so the model stops keying on one camera (helps cross-dataset shift)."""
+    x = rgb.astype(np.float32) / 255.0
+    x = x * rng.uniform(0.85, 1.15, 3)[None, None]                     # per-channel gain (white balance)
+    x = np.clip(x, 0, 1) ** rng.uniform(0.75, 1.3)                      # gamma
+    mu = x.mean(); x = (x - mu) * rng.uniform(0.8, 1.25) + mu          # contrast
+    out = np.clip(x * 255, 0, 255).astype(np.uint8)
+    if rng.random() < 0.3: out = cv2.GaussianBlur(out, (0, 0), rng.uniform(0.5, 1.6))
+    if rng.random() < 0.2:                                              # simulate down/up-sampling of a lower-res camera
+        s = out.shape[0]; f = rng.uniform(0.5, 0.8); out = cv2.resize(cv2.resize(out, (int(s * f), int(s * f))), (s, s))
+    return out
+
+
 def augment(rgb, rng):
     if rng.random() < 0.5: rgb = rgb[:, ::-1]
     if rng.random() < 0.5: rgb = rgb[::-1]
@@ -66,7 +79,7 @@ def augment(rgb, rng):
     M = cv2.getRotationMatrix2D((s / 2, s / 2), rng.uniform(0, 360), rng.uniform(0.9, 1.1))
     rgb = cv2.warpAffine(np.ascontiguousarray(rgb), M, (s, s))
     rgb = np.clip(rgb.astype(np.float32) * rng.uniform(0.85, 1.15) + rng.uniform(-12, 12), 0, 255).astype(np.uint8)
-    return rgb
+    return domain_augment(rgb, rng) if rng.random() < 0.7 else rgb
 
 
 class FundusDS(Dataset):

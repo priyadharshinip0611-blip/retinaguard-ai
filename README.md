@@ -33,3 +33,7 @@ Outputs in `artifacts/`: `results.json`, `evaluation.png` (risk-coverage, score 
 
 ## Splits
 Stratified 70/10/10/10 → train / val (checkpoint selection) / cal (temperature, conformal quantile, reliability model, triage threshold) / test. IDRiD is never touched during training or calibration.
+
+## v2 improvements (see `notebooks/colab_train_v2.ipynb`)
+Ordinal soft-label loss, colour/camera domain augmentation, class-conditional (Mondrian) conformal ranges, and distillation of the ensemble
+into one MobileNetV3 student; `python -m retinaguard.benchmark` reports accuracy, size and CPU latency. v1 results are kept in `artifacts/` for before/after comparison.

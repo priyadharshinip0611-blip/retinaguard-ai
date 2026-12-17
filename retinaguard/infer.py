@@ -11,7 +11,7 @@ class Predictor:
         self.names = cal["backbones"]; self.size = cal["size"]; self.T = cal["T"]; self.qhat = cal["qhat"]
         self.models = [models.load(art / f"{n}.pt", self.dev)[:2] for n in self.names]
         self.qm = Q.QualityModel.load(art / "quality.pkl"); self.rel = R.Reliability.from_json(cal["R"])
-        self.cf = U.OrdinalConformal(cal["alpha"]); self.cf.qhat = self.qhat
+        self.cf = U.OrdinalConformal(cal["alpha"]); self.cf.qhat = self.qhat; self.cf.q_by = {int(k): v for k, v in cal.get("q_by", {}).items()}; self.cf.mondrian = bool(cal.get("q_by"))
 
     def predict(self, rgb):
         raw = data.standardize(rgb, self.size); x = data.to_tensor(data.enhance(raw))[None].to(self.dev)

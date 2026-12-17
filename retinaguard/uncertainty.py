@@ -54,23 +54,28 @@ def _grow(p):
 
 class OrdinalConformal:
     """Split conformal prediction with contiguous (ordinal) sets: 'Grade 2-3' not '{0,3}'.
-    Guarantees P(true grade in set) >= 1-alpha under exchangeability."""
-    def __init__(self, alpha=0.1): self.alpha, self.qhat = alpha, 1.0
+    mondrian=True calibrates a separate quantile per predicted grade, so rare severe grades are not under-covered
+    (coverage then holds conditional on the predicted grade). Falls back to the global quantile for tiny groups."""
+    def __init__(self, alpha=0.1, mondrian=True, min_group=25): self.alpha, self.mondrian, self.min_group = alpha, mondrian, min_group; self.qhat = 1.0; self.q_by = {}
+
+    def _q(self, s):
+        n = len(s); lvl = min(1.0, np.ceil((n + 1) * (1 - self.alpha)) / n); return float(np.quantile(s, lvl, method="higher"))
 
     def fit(self, probs, y):
-        s = []
-        for p, t in zip(probs, y):
-            s.append(next(m for lo, hi, m in _grow(p) if lo <= t <= hi))
-        n = len(s); lvl = min(1.0, np.ceil((n + 1) * (1 - self.alpha)) / n)
-        self.qhat = float(np.quantile(s, lvl, method="higher")); return self
+        s = np.array([next(m for lo, hi, m in _grow(p) if lo <= t <= hi) for p, t in zip(probs, y)]); self.qhat = self._q(s)
+        self.q_by = {}
+        if self.mondrian:
+            mode = probs.argmax(1)
+            for k in range(probs.shape[1]):
+                if (mode == k).sum() >= self.min_group: self.q_by[k] = self._q(s[mode == k])
+        return self
 
     def sets(self, probs):
         out = []
         for p in probs:
+            q = self.q_by.get(int(p.argmax()), self.qhat) if self.mondrian else self.qhat
             seq = _grow(p)
-            # y is in the set iff its score (mass of the first nested interval containing it) <= qhat:
-            # take the largest nested interval with mass <= qhat (never empty: the mode is always kept)
-            keep = [(lo, hi) for lo, hi, m in seq if m <= self.qhat]
+            keep = [(lo, hi) for lo, hi, m in seq if m <= q]
             out.append(keep[-1] if keep else (seq[0][0], seq[0][1]))
         return np.array(out)
 

@@ -16,13 +16,23 @@ def make_split(df, out, seed=42):
     df.to_csv(out, index=False); return df
 
 
+def ordinal_loss(logits, y, tau=1.0, lam=0.3):
+    """Distance-aware soft labels (neighbouring grades get probability mass) + expected-grade L1.
+    Penalises 'off by 3 grades' far more than 'off by 1', unlike plain cross-entropy."""
+    k = torch.arange(NUM_CLASSES, device=logits.device)[None].float()
+    tgt = torch.softmax(-(k - y[:, None].float()).abs() / tau, 1)
+    lp = torch.log_softmax(logits, 1); exp_grade = (lp.exp() * k).sum(1)
+    return -(tgt * lp).sum(1).mean() + lam * (exp_grade - y.float()).abs().mean()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", required=True); ap.add_argument("--img-dir", required=True)
     ap.add_argument("--arch", default="resnet50", choices=models.ARCHS); ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--size", type=int, default=256); ap.add_argument("--bs", type=int, default=32)
     ap.add_argument("--lr", type=float, default=3e-4); ap.add_argument("--out", default="artifacts")
-    ap.add_argument("--no-pretrained", action="store_true"); ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--no-pretrained", action="store_true"); ap.add_argument("--loss", default="ordinal", choices=["ce", "ordinal"])
+    ap.add_argument("--distill", help="folder with teacher *.pt; trains a small student on the ensemble soft labels"); ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(exist_ok=True, parents=True)
     df = make_split(data.load_table(a.csv, a.img_dir), out / "split.csv")
@@ -33,11 +43,17 @@ def main():
     dev = models.device(); m = models.build(a.arch, not a.no_pretrained).to(dev)
     opt = torch.optim.AdamW(m.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr * 3, total_steps=a.epochs * len(tl))
-    lossf = nn.CrossEntropyLoss(label_smoothing=0.1); best = -1
+    lossf = nn.CrossEntropyLoss(label_smoothing=0.1) if a.loss == "ce" else ordinal_loss; best = -1
+    teachers = [models.load(p, dev)[0] for p in sorted(Path(a.distill).glob("*.pt"))] if a.distill else []
+    if teachers: print(f"distilling from {len(teachers)} teachers")
     for ep in range(a.epochs):
         m.train(); t0 = time.time(); tot = 0
         for x, y in tl:
-            x, y = x.to(dev), y.to(dev); opt.zero_grad(); l = lossf(m(x), y); l.backward(); opt.step(); sched.step(); tot += l.item()
+            x, y = x.to(dev), y.to(dev); opt.zero_grad(); out_ = m(x); l = lossf(out_, y)
+            if teachers:
+                with torch.no_grad(): tp = torch.stack([torch.softmax(t(x) / 2.0, 1) for t in teachers]).mean(0)
+                l = 0.5 * l + 0.5 * torch.nn.functional.kl_div(torch.log_softmax(out_ / 2.0, 1), tp, reduction="batchmean") * 4
+            l.backward(); opt.step(); sched.step(); tot += l.item()
         m.eval(); P, Y = [], []
         with torch.no_grad():
             for x, y in vl: P.append(m(x.to(dev)).argmax(1).cpu()); Y.append(y)
