@@ -5,14 +5,18 @@ import numpy as np, torch, torch.nn.functional as F
 def gradcam(model, layer, x, cls=None):
     """x: (1,3,H,W) tensor on model device. Returns (H,W) map in [0,1], predicted class."""
     acts, grads = [], []
-    h1 = layer.register_forward_hook(lambda m, i, o: acts.append(o))
-    h2 = layer.register_full_backward_hook(lambda m, gi, go: grads.append(go[0]))
+    def fwd(m, i, o):
+        acts.append(o)
+        if o.requires_grad: o.register_hook(lambda g: grads.append(g))   # tensor hook: safe with in-place ReLU (DenseNet)
+    for m in model.modules():
+        if hasattr(m, "inplace"): m.inplace = False
+    h1 = layer.register_forward_hook(fwd)
     model.zero_grad()
     with torch.enable_grad():
         x = x.clone().requires_grad_(True)
         out = model(x); c = int(out.argmax(1)) if cls is None else cls
         out[0, c].backward()
-    h1.remove(); h2.remove()
+    h1.remove()
     w = grads[0].mean((2, 3), keepdim=True)
     cam = F.relu((w * acts[0]).sum(1, keepdim=True))
     cam = F.interpolate(cam, size=x.shape[2:], mode="bilinear", align_corners=False)[0, 0]
