@@ -1,0 +1,8 @@
+data/
+artifacts_smoke/
+artifacts/corrupted/
+.venv/
+__pycache__/
+*.pyc
+logs/*.done
+.DS_Store
