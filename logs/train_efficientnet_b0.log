@@ -58,3 +58,9 @@ Python(89576) MallocStackLogging: can't turn off malloc stack logging because it
 Python(89577) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
 Python(89578) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
 Python(89579) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(89744) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(89745) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(89746) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+Python(89747) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+[efficientnet_b0] ep15/15 loss 0.517 val_acc 0.825 val_QWK 0.884 (223s)
+best val QWK 0.8836
